@@ -51,6 +51,7 @@ class TensorfoldPluginRuntime(RuntimePlugin):
     # Set per launch in prepare() / _run_cluster(). sparkrun 0.4 copies the runtime for each
     # launch; 0.3.10 shares one instance, which is safe because a process runs one launch at a time.
     _bound: _Bound | None = None
+    _hosts: tuple[str, ...] | None = None
     _master_addr: str | None = None
     _master_pinned = False
 
@@ -104,13 +105,34 @@ class TensorfoldPluginRuntime(RuntimePlugin):
     def prepare(
         self,
         recipe: Recipe,
-        hosts: list[str],  # noqa: ARG002
+        hosts: list[str],
         config: Any = None,  # noqa: ARG002
         dry_run: bool = False,  # noqa: ARG002
         transfer_mode: str = "auto",  # noqa: ARG002
         overrides: dict[str, Any] | None = None,
     ) -> None:
-        self._bind(recipe, overrides)
+        bound = self._bind(recipe, overrides)
+        # Before sparkrun distributes an image or a model: a job that cannot launch fails here.
+        self._require_hosts(bound.profile, bound.block, hosts)
+        # sparkrun asks for the serve command shown on screen before it knows a rank: the hosts it
+        # prepared the launch for are the ones rank 0 is the first of.
+        self._hosts = tuple(hosts)
+
+    @staticmethod
+    def _require_hosts(profile: Profile, block: TensorfoldBlock, hosts: list[str]) -> None:
+        """The job runs on a node count the profile allows, and the network block names exactly
+        its hosts: a missing host has no settings for its rank, and a stale one is a recipe that no
+        longer matches its job."""
+        if len(hosts) not in profile.world_sizes:
+            raise RecipeError(
+                f"profile {profile.name} runs on {sorted(profile.world_sizes)} nodes, "
+                f"got {len(hosts)}"
+            )
+        if block.network and set(block.network) != set(hosts):
+            raise RecipeError(
+                f"{KEY}.network names {sorted(block.network)} but the job runs on "
+                f"{sorted(hosts)}: it must name exactly the hosts of the job"
+            )
 
     def validate_recipe(self, recipe: Recipe) -> list[Any]:
         issues: list[Any] = super().validate_recipe(recipe)
@@ -166,6 +188,7 @@ class TensorfoldPluginRuntime(RuntimePlugin):
         rank: int,
         world: int,
         master: str | None,
+        host: str | None,
     ) -> str:
         bound = self._bind(recipe, overrides)
         try:
@@ -174,7 +197,7 @@ class TensorfoldPluginRuntime(RuntimePlugin):
                 bound.block,
                 model=bound.model,
                 defaults={**recipe.defaults, **overrides},
-                topology=Topology(rank, world, master, bound.block.rendezvous_port),
+                topology=Topology(rank, world, master, bound.block.rendezvous_port, host),
             )
         except RenderError as error:
             raise RecipeError(str(error)) from error
@@ -191,7 +214,8 @@ class TensorfoldPluginRuntime(RuntimePlugin):
         """The rank 0 command, for display. Real launches use :meth:`generate_node_command`."""
         bound = self._bind(recipe, overrides)
         display = DISPLAY_MASTER_ADDR if bound.profile.uses_master_address() else None
-        return self._render(recipe, overrides, 0, num_nodes if is_cluster else 1, display)
+        head = self._hosts[0] if self._hosts is not None else None
+        return self._render(recipe, overrides, 0, num_nodes if is_cluster else 1, display, head)
 
     def generate_node_command(
         self,
@@ -202,14 +226,16 @@ class TensorfoldPluginRuntime(RuntimePlugin):
         node_rank: int,
         init_port: int = 0,  # noqa: ARG002
         skip_keys: set[str] | frozenset[str] = frozenset(),  # noqa: ARG002
-        hosts: list[str] | None = None,  # noqa: ARG002
+        hosts: list[str] | None = None,
         placement: Any = None,  # noqa: ARG002
     ) -> str:
         # sparkrun's head_ip is a management address and init_port a CLI default; the engine
-        # needs rank 0's fabric address and the recipe's own rendezvous port.
+        # needs rank 0's fabric address and the recipe's own rendezvous port. The rank's host is
+        # the one sparkrun placed it on.
         if not self._master_pinned:
             raise RuntimeError("the rank 0 fabric address has not been resolved for this launch")
-        return self._render(recipe, overrides, node_rank, num_nodes, self._master_addr)
+        host = hosts[node_rank] if hosts is not None else None
+        return self._render(recipe, overrides, node_rank, num_nodes, self._master_addr, host)
 
     # --- launch -----------------------------------------------------------------------------
 
@@ -244,11 +270,7 @@ class TensorfoldPluginRuntime(RuntimePlugin):
                 f"{self.runtime_name} bind-mounts the host paths named by the recipe's "
                 f"'{KEY}' block; run it from a local recipe or pass --trust"
             )
-        if len(hosts) not in profile.world_sizes:
-            raise RecipeError(
-                f"profile {profile.name} runs on {sorted(profile.world_sizes)} nodes, "
-                f"got {len(hosts)}"
-            )
+        self._require_hosts(profile, block, hosts)
         ssh_kwargs = build_ssh_kwargs(config)
 
         def run(host: str, command: str) -> Any:
@@ -262,7 +284,9 @@ class TensorfoldPluginRuntime(RuntimePlugin):
             master = (
                 DISPLAY_MASTER_ADDR
                 if dry_run
-                else resolve_fabric_address(run, hosts[0], str(block.network["socket_interface"]))
+                else resolve_fabric_address(
+                    run, hosts[0], str(block.network[hosts[0]]["socket_interface"])
+                )
             )
         ensure_artifacts(
             run, hosts, profile, block, recipe.model, master_addr=master, dry_run=dry_run

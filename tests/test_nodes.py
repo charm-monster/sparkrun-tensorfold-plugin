@@ -71,7 +71,11 @@ def test_every_rank_of_any_world_gets_its_own_command(
     key = parsed.api_key_file
     for rank in range(world):
         command = render_command(
-            profile, parsed, model=model, defaults={}, topology=Topology(rank, world, None, 29500)
+            profile,
+            parsed,
+            model=model,
+            defaults={},
+            topology=Topology(rank, world, None, 29500, None),
         )
         if rank == 0:
             assert command == f"env RANK=0 WORLD={world} serve --key-file {key}"
@@ -103,7 +107,7 @@ def test_a_world_the_profile_does_not_list_is_refused(
     profile, parsed, model = keyed
     with pytest.raises(ValueError, match="runs on .* nodes, not 6"):
         render_command(
-            profile, parsed, model=model, defaults={}, topology=Topology(0, 6, None, 29500)
+            profile, parsed, model=model, defaults={}, topology=Topology(0, 6, None, 29500, None)
         )
 
 

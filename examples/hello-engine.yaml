@@ -35,11 +35,19 @@ tensorfold:
     kit: /srv/tensorfold/models/kit
     cache_dir: /srv/tensorfold/cache
 
-  # The RDMA fabric between the nodes. Run `rdma link show` and `ip -br addr` to find these.
+  # The RDMA fabric of each node the job runs on, by the name the job is launched with (`--hosts`).
+  # The two ends of a cable are different ports of different machines, so each node names its own
+  # devices, socket interface and GID index, and each rank takes the values of its own node. The
+  # job runs on exactly these nodes. Run `rdma link show` and `ip -br addr` on each to find them.
   network:
-    rdma_devices: [rocep1s0f1, roceP2p1s0f1]
-    socket_interface: enp1s0f1np1
-    gid_index: 3
+    node-a:
+      rdma_devices: [rocep1s0f1, roceP2p1s0f1]
+      socket_interface: enp1s0f1np1
+      gid_index: 3
+    node-b:
+      rdma_devices: [rocep1s0f0, roceP2p1s0f0]
+      socket_interface: enp1s0f0np0
+      gid_index: 5
 
   # TCP port rank 0 listens on for its followers.
   rendezvous_port: 29620

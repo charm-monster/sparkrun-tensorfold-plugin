@@ -14,6 +14,21 @@ from sparkrun_tensorfold_plugin.recipe_block import TensorfoldBlock, parse_block
 # Directory under the test root for each path key; a key not listed here uses its own name.
 PATH_DIRS = {"binaries": "bin", "cache_dir": "cache"}
 
+# The hosts a block from :func:`block_in` runs on, each with fabric settings of its own.
+HOSTS = ("node-a", "node-b")
+
+
+def network_for(hosts: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Fabric settings that differ from host to host, so a rank that took another host's fails."""
+    return {
+        host: {
+            "rdma_devices": [f"rdma{index}"],
+            "socket_interface": f"eth{index}",
+            "gid_index": 3 + index,
+        }
+        for index, host in enumerate(hosts)
+    }
+
 
 @dataclass
 class Result:
@@ -40,7 +55,7 @@ def block_in(root: Path, profile_name: str = "hello-engine") -> tuple[Tensorfold
         "rendezvous_port": 29620,
     }
     if profile.referenced(Source.NETWORK):
-        raw["network"] = {"rdma_devices": ["rdma0"], "socket_interface": "eth0", "gid_index": 3}
+        raw["network"] = network_for(HOSTS)
     if profile.referenced(Source.BLOCK):
         raw["api_key_file"] = str(root / "api.key")
     return parse_block(raw), str(root / "model")

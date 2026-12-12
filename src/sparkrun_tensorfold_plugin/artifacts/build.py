@@ -229,7 +229,11 @@ def _build_together(
     try:
         for gap in gaps:
             topology = Topology(
-                gap.rank, len(launch.hosts), launch.master_addr, launch.block.rendezvous_port
+                gap.rank,
+                len(launch.hosts),
+                launch.master_addr,
+                launch.block.rendezvous_port,
+                gap.host,
             )
             command = render_spec(
                 plan.command,

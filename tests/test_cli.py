@@ -121,7 +121,7 @@ def test_one_host_is_refused_when_the_profile_does_not_run_on_one(
         "run", str(EXAMPLE), "--hosts", "node-a", "--dry-run", "--no-follow",
     )  # fmt: skip
     assert done.returncode != 0
-    assert "profile hello-engine runs on [2, 4] nodes, not 1" in output(done)
+    assert "profile hello-engine runs on [2, 4] nodes, got 1" in output(done)
 
 
 def test_without_the_plugin_sparkrun_does_not_know_the_runtime(home: Path) -> None:

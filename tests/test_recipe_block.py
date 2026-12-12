@@ -40,9 +40,16 @@ def test_the_example_recipe_loads_through_sparkrun() -> None:
         "kit": "/srv/tensorfold/models/kit",
     }
     assert block.network == {
-        "gid_index": 3,
-        "rdma_devices": ("rocep1s0f1", "roceP2p1s0f1"),
-        "socket_interface": "enp1s0f1np1",
+        "node-a": {
+            "gid_index": 3,
+            "rdma_devices": ("rocep1s0f1", "roceP2p1s0f1"),
+            "socket_interface": "enp1s0f1np1",
+        },
+        "node-b": {
+            "gid_index": 5,
+            "rdma_devices": ("rocep1s0f0", "roceP2p1s0f0"),
+            "socket_interface": "enp1s0f0np0",
+        },
     }
     assert block.rendezvous_port == 29620
     assert block.api_key_file == "/srv/tensorfold/api.key"
@@ -88,6 +95,15 @@ def _drop(path: tuple[str, ...]) -> Mutation:
     return apply
 
 
+def _add_host(name: str) -> Mutation:
+    """Another host, with the settings of the first, under a name of the test's choosing."""
+
+    def apply(data: dict[str, Any]) -> None:
+        data[KEY]["network"][name] = copy.deepcopy(data[KEY]["network"]["node-a"])
+
+    return apply
+
+
 @pytest.mark.parametrize(
     ("mutation", "message"),
     [
@@ -101,16 +117,42 @@ def _drop(path: tuple[str, ...]) -> Mutation:
         (_set(("paths", "kit"), "/"), "must not be the filesystem root"),
         (_set(("paths", "extra"), "/x"), "tensorfold.paths has unknown key(s) extra"),
         (_set(("paths",), ["/a"]), "tensorfold.paths must be a mapping"),
-        (_drop(("network", "gid_index")), "missing required key(s) gid_index"),
-        (_set(("network", "gid_index"), True), "tensorfold.network.gid_index must be an integer"),
-        (_set(("network", "gid_index"), -1), "tensorfold.network.gid_index must be >= 0"),
+        (_drop(("network", "node-b", "gid_index")), "missing required key(s) gid_index"),
         (
-            _set(("network", "rdma_devices"), []),
-            "tensorfold.network.rdma_devices must be a non-empty list",
+            _set(("network", "node-b", "gid_index"), True),
+            "tensorfold.network.node-b.gid_index must be an integer",
         ),
-        (_set(("network", "rdma_devices"), ["bad name"]), "may only contain letters, digits"),
-        (_set(("network", "socket_interface"), ""), "must be a non-empty string"),
-        (_set(("network", "surprise"), 1), "tensorfold.network has unknown key(s) surprise"),
+        (
+            _set(("network", "node-b", "gid_index"), -1),
+            "tensorfold.network.node-b.gid_index must be >= 0",
+        ),
+        (
+            _set(("network", "node-b", "rdma_devices"), []),
+            "tensorfold.network.node-b.rdma_devices must be a non-empty list",
+        ),
+        (
+            _set(("network", "node-b", "rdma_devices"), ["bad name"]),
+            "may only contain letters, digits",
+        ),
+        (
+            _set(("network", "node-b", "socket_interface"), ""),
+            "tensorfold.network.node-b.socket_interface must be a non-empty string",
+        ),
+        (
+            _set(("network", "node-b", "surprise"), 1),
+            "tensorfold.network.node-b has unknown key(s) surprise",
+        ),
+        (_set(("network", "node-a"), "eth0"), "tensorfold.network.node-a must be a mapping"),
+        (_set(("network",), ["node-a"]), "tensorfold.network must be a mapping"),
+        (_set(("network",), {}), "tensorfold.network must name at least one host"),
+        (
+            _add_host("bad host"),
+            "tensorfold.network host name 'bad host' may only contain letters, digits",
+        ),
+        (
+            _set(("network",), {"rdma_devices": ["x"], "socket_interface": "eth0", "gid_index": 3}),
+            "tensorfold.network.rdma_devices must be a mapping",
+        ),
         (_drop(("network",)), "missing required key(s) network"),
         (_set(("rendezvous_port",), 0), "between 1 and 65535"),
         (_set(("rendezvous_port",), 70000), "between 1 and 65535"),
