@@ -72,7 +72,7 @@ under one key, `tensorfold:`.
 | `tensorfold.profile` | Which engine profile to use. |
 | `tensorfold.prepare` | `build`: build any missing artifact, then launch. `verify`: fail with a list of what is missing. Required; there is no implicit choice. |
 | `tensorfold.paths` | Host directories the profile names (weights, caches, binaries, ...). Identical on every node and mounted at the same path in the containers. |
-| `tensorfold.network` | The RDMA devices, socket interface and GID index of the fabric between the nodes, for profiles that use them. |
+| `tensorfold.network` | For profiles that use them: the RDMA devices, socket interface and GID index of each node's end of the fabric, by the host name the job is launched with. The two ends of a cable are different ports of different machines, so each rank takes the values of its own host, and the job runs on exactly the hosts it names. |
 | `tensorfold.rendezvous_port` | The TCP port rank 0 listens on for its followers. |
 | `tensorfold.api_key_file` | Host path of the file the server reads its API key from. It is mounted read-only on the nodes whose rank's command reads it, and must exist there. **This plugin never reads it.** |
 | `readiness.inference: false` | Required. The server needs a key, so sparkrun cannot run its inference probe and polls the unauthenticated health endpoint the profile names. |

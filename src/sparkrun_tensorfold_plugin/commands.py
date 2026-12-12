@@ -23,7 +23,7 @@ from sparkrun_tensorfold_plugin.profiles.model import (
     Ref,
     Source,
 )
-from sparkrun_tensorfold_plugin.recipe_block import TensorfoldBlock
+from sparkrun_tensorfold_plugin.recipe_block import KEY, TensorfoldBlock
 
 Value = str | int | float | bool | tuple[str, ...]
 
@@ -40,6 +40,7 @@ class Topology:
     world_size: int
     master_addr: str | None  # None when no command or build script of the profile uses it
     master_port: int
+    host: str | None  # the host this rank runs on; None when the profile uses no network settings
 
 
 def _resolve(
@@ -64,7 +65,14 @@ def _resolve(
         case Source.PATH | Source.DERIVED:
             return host_path(profile, block, model, ref.name)
         case Source.NETWORK:
-            return block.network[ref.name]
+            if topology.host is None:
+                raise RenderError(
+                    f"network value {ref.name} needs the host of rank {topology.rank}, "
+                    "which was not resolved for this launch"
+                )
+            if topology.host not in block.network:
+                raise RenderError(f"{KEY}.network has no entry for host {topology.host}")
+            return block.network[topology.host][ref.name]
         case Source.BLOCK:
             return {"api_key_file": block.api_key_file}[ref.name]
         case Source.TOPOLOGY:

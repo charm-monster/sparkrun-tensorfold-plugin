@@ -22,6 +22,7 @@ from sparkrun_tensorfold_plugin.profiles.model import Source, ValueType
 KEY = "tensorfold"
 
 NetworkValue = str | int | tuple[str, ...]
+HostNetwork = Mapping[str, NetworkValue]
 
 _TOKEN_EXTRAS = frozenset("_-.:")
 
@@ -40,7 +41,7 @@ class TensorfoldBlock:
     profile: Profile
     prepare: PrepareMode
     paths: Mapping[str, str]
-    network: Mapping[str, NetworkValue]
+    network: Mapping[str, HostNetwork]  # by host name: that host's end of the fabric
     rendezvous_port: int
     api_key_file: str | None
 
@@ -54,7 +55,8 @@ class TensorfoldBlock:
         }
         if self.network:
             out["network"] = {
-                k: list(v) if isinstance(v, tuple) else v for k, v in sorted(self.network.items())
+                host: {k: list(v) if isinstance(v, tuple) else v for k, v in sorted(fabric.items())}
+                for host, fabric in sorted(self.network.items())
             }
         if self.api_key_file is not None:
             out["api_key_file"] = self.api_key_file
@@ -106,27 +108,45 @@ def _int(value: Any, where: str, *, minimum: int, maximum: int | None = None) ->
     return value
 
 
-def _network(raw: Any, profile: Profile) -> dict[str, NetworkValue]:
+def _host_network(raw: Any, needed: frozenset[str], where: str) -> dict[str, NetworkValue]:
+    """One host's end of the fabric: every field the profile references, each validated."""
+    given = _mapping(raw, where)
+    _check_keys(given, needed, needed, where)
+    out: dict[str, NetworkValue] = {}
+    for name in sorted(needed):
+        where_field = f"{where}.{name}"
+        value = given[name]
+        if name == "rdma_devices":
+            if not isinstance(value, list) or not value:
+                raise RecipeBlockError(f"{where_field} must be a non-empty list")
+            out[name] = tuple(_token(item, f"{where_field}[]") for item in value)
+        elif name == "gid_index":
+            out[name] = _int(value, where_field, minimum=0)
+        else:
+            out[name] = _token(value, where_field)
+    return out
+
+
+def _network(raw: Any, profile: Profile) -> dict[str, HostNetwork]:
+    """The fabric settings of every host the job runs on, by host name.
+
+    The two ends of a cable are different ports of different machines, so each rank takes the
+    settings of its own host. A profile that never references the network accepts none.
+    """
     needed = profile.referenced(Source.NETWORK)
     if not needed:
         if raw is not None:
             raise RecipeBlockError(f"profile {profile.name} does not use a network block")
         return {}
     given = _mapping(raw, f"{KEY}.network")
-    _check_keys(given, needed, needed, f"{KEY}.network")
-    out: dict[str, NetworkValue] = {}
-    for name in sorted(needed):
-        where = f"{KEY}.network.{name}"
-        value = given[name]
-        if name == "rdma_devices":
-            if not isinstance(value, list) or not value:
-                raise RecipeBlockError(f"{where} must be a non-empty list")
-            out[name] = tuple(_token(item, f"{where}[]") for item in value)
-        elif name == "gid_index":
-            out[name] = _int(value, where, minimum=0)
-        else:
-            out[name] = _token(value, where)
-    return out
+    if not given:
+        raise RecipeBlockError(f"{KEY}.network must name at least one host")
+    return {
+        _token(host, f"{KEY}.network host name {host!r}"): _host_network(
+            fabric, needed, f"{KEY}.network.{host}"
+        )
+        for host, fabric in given.items()
+    }
 
 
 def parse_block(raw: Any) -> TensorfoldBlock:

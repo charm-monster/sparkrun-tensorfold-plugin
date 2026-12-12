@@ -22,7 +22,7 @@ it is read from:
 | `serve("name")` | `defaults.name` in the recipe, declared by a `ServeKey` |
 | `path("name")` | `tensorfold.paths.name`, declared by a `PathKey` |
 | `derived("name")` | a fixed name inside a path key's directory, declared by a `DerivedPath` |
-| `network("name")` | `tensorfold.network.name`: `rdma_devices`, `socket_interface`, `gid_index` |
+| `network("name")` | `tensorfold.network.<host>.name` for the host the rank runs on: `rdma_devices`, `socket_interface`, `gid_index` |
 | `block("name")` | a scalar of the `tensorfold` block: `api_key_file` |
 | `topology("name")` | computed at launch: `rank`, `world_size`, `master_addr`, `master_port` |
 | `const(value)` | a literal fixed by the profile |
@@ -32,7 +32,10 @@ worker's `--pool` must be equal, both point at `serve("max_model_len")`. They ca
 and a recipe sets the value in one place.
 
 The recipe block accepts exactly the `network` and `block` fields the profile's commands use, and
-requires all of them.
+requires all of them. The `network` fields are written once for every host of the job, by the name
+the job is launched with: the two ends of a cable are different ports of different machines, so a
+rank's command and a build script take the values of the host their rank runs on, and the job must
+run on exactly the hosts the block names.
 
 ## Commands
 
@@ -57,7 +60,8 @@ CommandSpec(
   flag with no value is an error.
 * Everything is shell-quoted.
 * If a command or build script uses `topology("master_addr")` / `{master_addr}`, the commands must
-  also use `network("socket_interface")`: the address is read from that interface on rank 0. A
+  also use `network("socket_interface")`: the address is read from that interface on rank 0's own
+  host. A
   profile that never uses it needs no network block and no lookup.
 
 ### Node counts
