@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/charm-monster/sparkrun-tensorfold-plugin/compare/v0.1.2...v0.2.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* tensorfold.network is a mapping of host name to that host's devices, interface and GID index, for profiles that use the network. The single mapping is no longer accepted.
+
+### Features
+
+* take network settings per host ([87e65b6](https://github.com/charm-monster/sparkrun-tensorfold-plugin/commit/87e65b60f8c6c1a580c4dbf4ff1613637191f2ee))
+
+
+### Bug Fixes
+
+* take a rank's host from the job's hosts ([4db2394](https://github.com/charm-monster/sparkrun-tensorfold-plugin/commit/4db2394b3586c2b712696c2da861e4875124d1e0))
+
 ## [0.1.2](https://github.com/charm-monster/sparkrun-tensorfold-plugin/compare/v0.1.1...v0.1.2) (2026-11-24)
 
 
