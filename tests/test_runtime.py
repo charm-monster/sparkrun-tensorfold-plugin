@@ -176,39 +176,59 @@ def test_one_node_is_refused_when_the_profile_does_not_run_on_one(
 
 def test_node_commands_use_the_resolved_fabric_address(example_data: dict[str, Any]) -> None:
     runtime, recipe = TensorfoldPluginRuntime(), recipe_of(example_data)
+    runtime.prepare(recipe, JOB)
     with runtime.master_address(MASTER):
-        head = runtime.generate_node_command(recipe, {}, "192.0.2.9", 2, 0, 25000, hosts=JOB)
-        worker = runtime.generate_node_command(recipe, {}, "192.0.2.9", 2, 1, 25000, hosts=JOB)
+        head = runtime.generate_node_command(recipe, {}, "192.0.2.9", 2, 0, 25000)
+        worker = runtime.generate_node_command(recipe, {}, "192.0.2.9", 2, 1, 25000)
     assert head == head_command(2)
     assert worker == worker_command(1, 2)
 
 
-def test_each_rank_takes_the_settings_of_the_host_sparkrun_placed_it_on(
+def test_each_rank_takes_the_settings_of_the_host_the_job_was_launched_with_at_its_rank(
     example_data: dict[str, Any],
 ) -> None:
     runtime, recipe = TensorfoldPluginRuntime(), recipe_of(example_data)
+    runtime.prepare(recipe, list(reversed(JOB)))
     with runtime.master_address(MASTER):
-        head = runtime.generate_node_command(recipe, {}, "x", 2, 0, hosts=list(reversed(JOB)))
-        worker = runtime.generate_node_command(recipe, {}, "x", 2, 1, hosts=list(reversed(JOB)))
+        head = runtime.generate_node_command(recipe, {}, "x", 2, 0)
+        worker = runtime.generate_node_command(recipe, {}, "x", 2, 1)
     assert "HELLO_SOCKET_IFNAME=enp1s0f0np0" in head and "enp1s0f1np1" not in head
     assert "HELLO_SOCKET_IFNAME=enp1s0f1np1" in worker and "enp1s0f0np0" not in worker
 
 
-def test_a_node_command_for_a_host_the_network_does_not_name_is_refused(
+def test_the_hosts_sparkrun_passes_a_node_command_do_not_name_the_host_of_a_rank(
+    example_data: dict[str, Any],
+) -> None:
+    """sparkrun gives the local node's IP, or a placeholder in a dry run, where the job named it."""
+    runtime, recipe = TensorfoldPluginRuntime(), recipe_of(example_data)
+    runtime.prepare(recipe, JOB)
+    with runtime.master_address(MASTER):
+        head = runtime.generate_node_command(
+            recipe, {}, "x", 2, 0, hosts=["<HEAD_IP>", "192.0.2.77"]
+        )
+        worker = runtime.generate_node_command(
+            recipe, {}, "x", 2, 1, hosts=["<HEAD_IP>", "192.0.2.77"]
+        )
+    assert head == head_command(2)
+    assert worker == worker_command(1, 2)
+
+
+def test_a_node_command_needs_the_hosts_of_the_launch_to_have_been_prepared(
     example_data: dict[str, Any],
 ) -> None:
     runtime, recipe = TensorfoldPluginRuntime(), recipe_of(example_data)
     with (
         runtime.master_address(MASTER),
-        pytest.raises(RecipeError, match="no entry for host node-x"),
+        pytest.raises(RecipeError, match="needs the host of rank 1"),
     ):
-        runtime.generate_node_command(recipe, {}, "x", 2, 1, hosts=["node-a", "node-x"])
+        runtime.generate_node_command(recipe, {}, "x", 2, 1, hosts=JOB)
 
 
 def test_command_line_overrides_win_over_recipe_defaults(example_data: dict[str, Any]) -> None:
     runtime, recipe = TensorfoldPluginRuntime(), recipe_of(example_data)
+    runtime.prepare(recipe, JOB)
     with runtime.master_address(MASTER):
-        head = runtime.generate_node_command(recipe, {"port": 9000}, "x", 2, 0, hosts=JOB)
+        head = runtime.generate_node_command(recipe, {"port": 9000}, "x", 2, 0)
     assert head == head_command(2).replace("--port 8000", "--port 9000")
 
 
@@ -280,10 +300,10 @@ def test_the_rank_zero_address_is_read_from_the_interface_its_own_host_names(
     job: list[str],
     expected: str,
 ) -> None:
-    resolved: list[str | None] = []
+    resolved: list[tuple[str | None, tuple[str, ...] | None]] = []
 
     def launch(self: TensorfoldPluginRuntime, **kwargs: Any) -> int:  # noqa: ARG001
-        resolved.append(self._master_addr)
+        resolved.append((self._master_addr, self._hosts))
         return 0
 
     monkeypatch.setattr(runtime_module, "run_command_on_host", hosts_answering)
@@ -294,7 +314,7 @@ def test_the_rank_zero_address_is_read_from_the_interface_its_own_host_names(
         job, "img", "", recipe_of(example_data), {}, dry_run=False, trust=True
     )
 
-    assert resolved == [expected]
+    assert resolved == [(expected, tuple(job))]
 
 
 def test_an_untrusted_recipe_cannot_launch(example_data: dict[str, Any]) -> None:

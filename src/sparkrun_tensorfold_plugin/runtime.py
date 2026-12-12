@@ -114,8 +114,10 @@ class TensorfoldPluginRuntime(RuntimePlugin):
         bound = self._bind(recipe, overrides)
         # Before sparkrun distributes an image or a model: a job that cannot launch fails here.
         self._require_hosts(bound.profile, bound.block, hosts)
-        # sparkrun asks for the serve command shown on screen before it knows a rank: the hosts it
-        # prepared the launch for are the ones rank 0 is the first of.
+        # The hosts the job was launched with, rank 0 first: a rank's host is looked up in them.
+        # The ``hosts`` sparkrun passes to ``generate_node_command`` are an address-only view (the
+        # local node is its IP, or a placeholder in a dry run), so they never name a host of the
+        # recipe.
         self._hosts = tuple(hosts)
 
     @staticmethod
@@ -226,15 +228,19 @@ class TensorfoldPluginRuntime(RuntimePlugin):
         node_rank: int,
         init_port: int = 0,  # noqa: ARG002
         skip_keys: set[str] | frozenset[str] = frozenset(),  # noqa: ARG002
-        hosts: list[str] | None = None,
+        hosts: list[str] | None = None,  # noqa: ARG002
         placement: Any = None,  # noqa: ARG002
     ) -> str:
         # sparkrun's head_ip is a management address and init_port a CLI default; the engine
         # needs rank 0's fabric address and the recipe's own rendezvous port. The rank's host is
-        # the one sparkrun placed it on.
+        # the one the job was launched with at its rank (not sparkrun's ``hosts``, see prepare()).
         if not self._master_pinned:
             raise RuntimeError("the rank 0 fabric address has not been resolved for this launch")
-        host = hosts[node_rank] if hosts is not None else None
+        host = (
+            self._hosts[node_rank]
+            if self._hosts is not None and node_rank < len(self._hosts)
+            else None
+        )
         return self._render(recipe, overrides, node_rank, num_nodes, self._master_addr, host)
 
     # --- launch -----------------------------------------------------------------------------
@@ -271,6 +277,7 @@ class TensorfoldPluginRuntime(RuntimePlugin):
                 f"'{KEY}' block; run it from a local recipe or pass --trust"
             )
         self._require_hosts(profile, block, hosts)
+        self._hosts = tuple(hosts)
         ssh_kwargs = build_ssh_kwargs(config)
 
         def run(host: str, command: str) -> Any:
